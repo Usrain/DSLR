@@ -3,6 +3,16 @@ import pandas as pd
 import sys
 import csv
 
+def save_thetas(filename: str, house: str, bias: float, weight: float, mean : float, std : float):
+    try:
+        with open(filename, mode='w', newline='') as file:
+            writer = csv.writer(file)
+            writer.writerow(["house", "bias", "weight", "mean", "std"])
+            writer.writerow([house, bias, weight, mean, std])
+        print(f"saved file {filename} !")
+    except Exception as e:
+        print(f"failed to save : {e}")
+
 def get_values(dataset : dict, key : str) -> tuple[float, float]:
     if not isinstance(key, str):
         raise TypeError("Key must be a string")
@@ -53,22 +63,39 @@ def sigmoid(z):
 
 def lr(dataset : dict, learning_rate : float, epoch : int):
     features = [k for k in dataset.keys() if k != "Hogwarts House"]
-    weights = [0.0] * len(features)
-    bias = 0.0
-    result = 0
+    
+    houses = ["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"]
+    models = {}
     nb_students = len(dataset[features[0]])
-    for epoch_idx in range(epoch):
-        for s in range(nb_students):
-            prediction = bias 
+    for house in houses :
+        weights = [0.0] * len(features)
+        bias = 0
+        for epoch_idx in range(epoch):
+            grad_w = [0.0] * len(features)
+            grad_b = 0
+            for s in range(nb_students):
+                prediction = bias 
+                j = 0
+                while j < len(features):
+                    feature_name = features[j]
+                    note = dataset[feature_name][s]
+                    prediction += note * weights[j]
+                    j += 1
+                target = 1.0 if dataset["Hogwarts House"][s] == house else 0.0
+                result = sigmoid(prediction) - target
+                j = 0
+                while j < len(features):
+                    feature_name = features[j]
+                    grad_w[j] += result * dataset[feature_name][s]
+                    j += 1
+                grad_b += result
             j = 0
             while j < len(features):
-                feature_name = features[j]
-                note = dataset[feature_name][s]
-                prediction += note * weights[j]
+                weights[j] -= learning_rate * (grad_w[j] / nb_students)
                 j += 1
-            sigmoid_prediction = sigmoid(prediction)
-            result = result + (sigmoid_prediction - dataset["Hogwarts House"][s])
-
+            bias -= learning_rate * (grad_b / nb_students)
+        models[house] = (weights, bias)
+    return models
 
 
 def main():
@@ -132,7 +159,10 @@ def main():
                 if header == "Hogwarts House":
                     continue
                 dataset.pop(header, None)
-        print(dataset)
+            models = lr(dataset, learning_rate=0.1, epoch=1000)
+            for house, (weights, bias) in models.items():
+                print(f"{house}: bias={bias:.4f}, weights={[round(w, 4) for w in weights]}")
+
         
     except FileNotFoundError as e:
         print ("file does not exist", e)
