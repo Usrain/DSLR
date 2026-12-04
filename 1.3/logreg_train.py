@@ -1,14 +1,14 @@
 import math
-import pandas as pd
 import sys
 import csv
 
-def save_thetas(filename: str, house: str, bias: float, weight: float, mean : float, std : float):
+def save_thetas(filename: str, model, mean, std):
     try:
         with open(filename, mode='w', newline='') as file:
             writer = csv.writer(file)
             writer.writerow(["house", "bias", "weight", "mean", "std"])
-            writer.writerow([house, bias, weight, mean, std])
+            for house, (weights, bias) in model.items(): 
+                writer.writerow([house, bias, weights, mean, std])
         print(f"saved file {filename} !")
     except Exception as e:
         print(f"failed to save : {e}")
@@ -53,7 +53,7 @@ def Z_score(dataset : dict, key : str) -> list[float]:
             else :
                 z = (x - mean) / std
         z_scores.append(z)
-    return z_scores
+    return mean, std, z_scores
 
 def sigmoid(z):
     if z < -500:
@@ -61,45 +61,40 @@ def sigmoid(z):
     return 1.0 / (1.0 + math.exp(-z))
 
 
-def lr(dataset : dict, learning_rate : float, epoch : int):
-    features = [k for k in dataset.keys() if k != "Hogwarts House"]
-    
-    houses = ["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"]
-    models = {}
-    nb_students = len(dataset[features[0]])
-    for house in houses :
-        weights = [0.0] * len(features)
-        bias = 0
-        for epoch_idx in range(epoch):
-            grad_w = [0.0] * len(features)
-            grad_b = 0
-            for s in range(nb_students):
-                prediction = bias 
-                j = 0
-                while j < len(features):
-                    feature_name = features[j]
-                    note = dataset[feature_name][s]
-                    prediction += note * weights[j]
-                    j += 1
-                target = 1.0 if dataset["Hogwarts House"][s] == house else 0.0
-                result = sigmoid(prediction) - target
-                j = 0
-                while j < len(features):
-                    feature_name = features[j]
-                    grad_w[j] += result * dataset[feature_name][s]
-                    j += 1
-                grad_b += result
-            j = 0
-            while j < len(features):
-                weights[j] -= learning_rate * (grad_w[j] / nb_students)
-                j += 1
-            bias -= learning_rate * (grad_b / nb_students)
-        models[house] = (weights, bias)
-    return models
+def lr(dataset: dict, learning_rate: float, epoch: int):
+  features = [k for k in dataset.keys() if k != "Hogwarts House"]
+  houses = ["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"]
+  models = {}
+  nb_students = len(dataset[features[0]])
+  for house in houses:
+    weights = {f: 0.0 for f in features}
+    bias = 0.0
+    for _ in range(epoch):
+      grad_w = {f: 0.0 for f in features}
+      grad_b = 0.0
+      for s in range(nb_students):
+        prediction = bias
+        for f in features:
+          prediction += dataset[f][s] * weights[f]
+        if dataset["Hogwarts House"][s] == house:
+            target = 1.0
+        else:
+            target = 0
+        error = sigmoid(prediction) - target
+        for f in features:
+          grad_w[f] += error * dataset[f][s]
+        grad_b += error
+      for f in features:
+        weights[f] -= learning_rate * (grad_w[f] / nb_students)
+      bias -= learning_rate * (grad_b / nb_students)
+    models[house] = (weights, bias)
+  return models
 
 
 def main():
     threshold = 0.8
+    means = {}
+    stds = {}
     if (len(sys.argv) != 2):
         print("program must be used as train.py dataset")
         sys.exit(-1)
@@ -143,6 +138,9 @@ def main():
             for header in list(dataset.keys()):
                 if header == "Hogwarts House":
                     continue
+                if header == "Index":
+                    columns_to_drop.append(header)
+                    continue
                 valid_count = dataset_checker[header][0]
                 nan_count = dataset_checker[header][1]
                 total_vals = valid_count + nan_count
@@ -150,7 +148,7 @@ def main():
                 if total_vals > 0:
                     ratio = valid_count / total_vals
                     if ratio >= threshold:
-                        dataset[header] = Z_score(dataset, header)
+                        means[header], stds[header], dataset[header] = Z_score(dataset, header)
                     else:
                         columns_to_drop.append(header)
                 else:
@@ -160,9 +158,8 @@ def main():
                     continue
                 dataset.pop(header, None)
             models = lr(dataset, learning_rate=0.1, epoch=1000)
-            for house, (weights, bias) in models.items():
-                print(f"{house}: bias={bias:.4f}, weights={[round(w, 4) for w in weights]}")
-
+            save_thetas("thetas.csv", models, means, stds)
+            
         
     except FileNotFoundError as e:
         print ("file does not exist", e)
